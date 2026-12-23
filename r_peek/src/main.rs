@@ -559,3 +559,127 @@ fn main() {
     };
     event_loop.run_app(&mut app).unwrap();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn order_sorts_pairs() {
+        assert_eq!(order(1.0, 2.0), (1.0, 2.0));
+        assert_eq!(order(2.0, 1.0), (1.0, 2.0));
+    }
+
+    #[test]
+    fn crop_region_clamps_and_normalizes() {
+        assert_eq!(crop_region(100, 50, [0.0; 4]), (0.0, 0.0, 100.0, 50.0));
+
+        let (l, t, w, h) = crop_region(100, 50, [0.1, 0.2, 0.1, 0.2]);
+        assert!(close(l, 10.0) && close(t, 10.0) && close(w, 80.0) && close(h, 30.0));
+
+        let (l, t, w, h) = crop_region(100, 50, [0.6, 0.0, 0.6, 0.0]);
+        assert!(close(l, 45.0) && close(t, 0.0) && close(w, 10.0) && close(h, 50.0));
+
+        let (l, _, w, _) = crop_region(100, 50, [0.95, 0.0, 0.0, 0.0]);
+        assert!(close(l, 90.0) && close(w, 10.0));
+    }
+
+    #[test]
+    fn dest_rect_stretch_and_fit() {
+        assert_eq!(
+            dest_rect(640, 480, 100.0, 50.0, Mode::Stretch),
+            (0, 0, 640, 480)
+        );
+        assert_eq!(
+            dest_rect(640, 480, 1920.0, 1080.0, Mode::Fit),
+            (0, 60, 640, 360)
+        );
+        assert_eq!(
+            dest_rect(640, 480, 1080.0, 1920.0, Mode::Fit),
+            (185, 0, 270, 480)
+        );
+        assert_eq!(
+            dest_rect(640, 480, 640.0, 480.0, Mode::Fit),
+            (0, 0, 640, 480)
+        );
+    }
+
+    #[test]
+    fn zoom_crop_maps_window_to_source_and_ignores_tiny_drags() {
+        let crop = zoom_crop((0.0, 0.0), (320.0, 240.0), (640, 480), 1000, 500, [0.0; 4]);
+        assert!(
+            close(crop[0], 0.0)
+                && close(crop[1], 0.0)
+                && close(crop[2], 0.5)
+                && close(crop[3], 0.5)
+        );
+        let tiny = zoom_crop((10.0, 10.0), (12.0, 12.0), (640, 480), 1000, 500, [0.1; 4]);
+        assert_eq!(tiny, [0.1; 4]);
+        let full = zoom_crop((0.0, 0.0), (640.0, 480.0), (640, 480), 640, 480, [0.0; 4]);
+        assert_eq!(full, [0.0; 4]);
+    }
+
+    #[test]
+    fn bilerp_hits_corners_and_midpoint() {
+        let (c00, c10, c01, c11) = (0x112233, 0x445566, 0x778899, 0xaabbcc);
+        assert_eq!(bilerp(c00, c10, c01, c11, 0.0, 0.0), c00);
+        assert_eq!(bilerp(c00, c10, c01, c11, 1.0, 0.0), c10);
+        assert_eq!(bilerp(c00, c10, c01, c11, 0.0, 1.0), c01);
+        assert_eq!(bilerp(c00, c10, c01, c11, 1.0, 1.0), c11);
+        assert_eq!(bilerp(0, 0x646464, 0, 0x646464, 0.5, 0.5), 0x323232);
+    }
+
+    #[test]
+    fn draw_stretch_fast_path_and_scaled_path() {
+        let src = Source {
+            data: &[
+                0, 0, 255, 255, 0, 255, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255,
+            ],
+            w: 2,
+            h: 2,
+            stride: 8,
+        };
+        let mut dst = vec![0u32; 4];
+        draw_stretch(&mut dst, 2, (0, 0, 2, 2), src, (0.0, 0.0, 2.0, 2.0));
+        assert_eq!(dst, vec![0x00ff0000, 0x0000ff00, 0x000000ff, 0x00ffffff]);
+
+        let uniform = Source {
+            data: &[
+                0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255,
+            ],
+            w: 2,
+            h: 2,
+            stride: 8,
+        };
+        let mut small = vec![0u32; 1];
+        draw_stretch(&mut small, 1, (0, 0, 1, 1), uniform, (0.0, 0.0, 2.0, 2.0));
+        assert_eq!(small[0], 0x00ff0000);
+    }
+
+    #[test]
+    fn draw_select_dims_outside_and_outlines_selection() {
+        let (w, h) = (5u32, 5u32);
+        let mut dst = vec![0x00646464u32; (w * h) as usize];
+        draw_select(&mut dst, w, h, (1.0, 1.0), (4.0, 4.0));
+        assert_eq!(dst[0], 0x00232323);
+        assert_eq!(dst[w as usize], 0x00232323);
+        assert_eq!(dst[(w + 1) as usize], 0x00ffffff);
+        assert_eq!(dst[(2 * w + 2) as usize], 0x00646464);
+        assert_eq!(dst[(2 * w + 3) as usize], 0x00ffffff);
+
+        let mut one = vec![0u32; (w * h) as usize];
+        draw_select(&mut one, w, h, (2.0, 2.0), (2.0, 2.0));
+        assert_eq!(one[(2 * w + 2) as usize], 0x00ffffff);
+    }
+
+    #[test]
+    fn embedded_logo_decodes() {
+        let (w, h, bgra) = load_logo().expect("r_peek logo should decode");
+        assert!(w > 0 && h > 0);
+        assert_eq!(bgra.len(), (w * h * 4) as usize);
+    }
+}
