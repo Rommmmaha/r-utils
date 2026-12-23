@@ -649,7 +649,33 @@ mod tests {
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("r_overlay_test_{name}.wav"))
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        std::env::temp_dir().join(format!(
+            "r_overlay_test_{}_{}_{}.wav",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            name
+        ))
+    }
+
+    fn wav_with_header(format: u16, channels: u16, rate: u32, bits: u16, data: &[u8]) -> Vec<u8> {
+        let bps = bits / 8;
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&((36 + data.len()) as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&format.to_le_bytes());
+        wav.extend_from_slice(&channels.to_le_bytes());
+        wav.extend_from_slice(&rate.to_le_bytes());
+        wav.extend_from_slice(&(rate * channels as u32 * bps as u32).to_le_bytes());
+        wav.extend_from_slice(&(channels * bps).to_le_bytes());
+        wav.extend_from_slice(&bits.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(data);
+        wav
     }
 
     fn pixel(pix: &Pixmap, x: u32, y: u32) -> (u8, u8, u8, u8) {
@@ -764,5 +790,121 @@ mod tests {
         assert_eq!(sample_level(g.to_str().unwrap()), 0.0);
         std::fs::remove_file(&g).ok();
         assert_eq!(sample_level("/nonexistent/r_overlay_test.wav"), 0.0);
+    }
+
+    #[test]
+    fn wav_parses_extra_chunks_and_odd_padding() {
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&0u32.to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"JUNK");
+        wav.extend_from_slice(&3u32.to_le_bytes());
+        wav.extend_from_slice(b"abc\0");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&8000u32.to_le_bytes());
+        wav.extend_from_slice(&16000u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        let data_start = (wav.len() + 8) as u64;
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&4u32.to_le_bytes());
+        wav.extend_from_slice(&16384i16.to_le_bytes());
+        wav.extend_from_slice(&(-16384i16).to_le_bytes());
+
+        let spec = parse_wav_spec(&wav).unwrap();
+        assert_eq!(spec.data_start, data_start);
+        assert_eq!(spec.bytes_per_frame, 2);
+        assert_eq!(spec.sample_rate, 8000);
+        assert_eq!(spec.format, 1);
+        assert_eq!(spec.bits, 16);
+
+        let p = tmp("extra_chunks");
+        std::fs::write(&p, wav).unwrap();
+        let level = sample_level(p.to_str().unwrap());
+        assert!((0.49..=0.51).contains(&level), "level={level}");
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn wav_rejects_bad_headers() {
+        assert!(parse_wav_spec(b"RIFF").is_none());
+        let mut no_fmt = Vec::new();
+        no_fmt.extend_from_slice(b"RIFF");
+        no_fmt.extend_from_slice(&0u32.to_le_bytes());
+        no_fmt.extend_from_slice(b"WAVE");
+        no_fmt.extend_from_slice(b"data");
+        no_fmt.extend_from_slice(&4u32.to_le_bytes());
+        no_fmt.extend_from_slice(&[0u8; 4]);
+        assert!(parse_wav_spec(&no_fmt).is_none());
+
+        let zero_channels = wav_with_header(1, 0, 8000, 16, &[0u8; 4]);
+        assert!(parse_wav_spec(&zero_channels).is_none());
+        let zero_bits = wav_with_header(1, 1, 8000, 0, &[0u8; 4]);
+        assert!(parse_wav_spec(&zero_bits).is_none());
+    }
+
+    #[test]
+    fn sampler_reads_8_24_32_bit_pcm() {
+        let p8 = tmp("pcm8");
+        std::fs::write(&p8, wav_with_header(1, 1, 8000, 8, &[128, 192])).unwrap();
+        let level = sample_level(p8.to_str().unwrap());
+        assert!((0.49..=0.51).contains(&level), "8-bit level={level}");
+        std::fs::remove_file(&p8).ok();
+
+        let p24 = tmp("pcm24");
+        std::fs::write(
+            &p24,
+            wav_with_header(1, 1, 8000, 24, &[0x00, 0x00, 0x40, 0x00, 0x00, 0xc0]),
+        )
+        .unwrap();
+        let level = sample_level(p24.to_str().unwrap());
+        assert!((0.49..=0.51).contains(&level), "24-bit level={level}");
+        std::fs::remove_file(&p24).ok();
+
+        let p32 = tmp("pcm32");
+        std::fs::write(
+            &p32,
+            wav_with_header(
+                1,
+                1,
+                8000,
+                32,
+                &[0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0xc0],
+            ),
+        )
+        .unwrap();
+        let level = sample_level(p32.to_str().unwrap());
+        assert!((0.49..=0.51).contains(&level), "32-bit level={level}");
+        std::fs::remove_file(&p32).ok();
+
+        let pbad = tmp("bad_format");
+        std::fs::write(&pbad, wav_with_header(2, 1, 8000, 16, &[0u8; 4])).unwrap();
+        assert_eq!(sample_level(pbad.to_str().unwrap()), 0.0);
+        std::fs::remove_file(&pbad).ok();
+    }
+
+    #[test]
+    fn wav_parsers_do_not_panic_on_malformed_bytes() {
+        for len in 0..80 {
+            let bytes: Vec<u8> = (0..len)
+                .map(|i| (i as u8).wrapping_mul(37).wrapping_add(11))
+                .collect();
+            let _ = parse_wav_spec(&bytes);
+        }
+        let p = tmp("mutated");
+        let wav = wav_with_header(1, 1, 8000, 16, &[0u8; 8]);
+        for cut in [0, 4, 12, 24, 36, 44, 50, 60] {
+            if cut <= wav.len() {
+                std::fs::write(&p, &wav[..cut]).unwrap();
+                let _ = sample_level(p.to_str().unwrap());
+            }
+        }
+        std::fs::write(&p, b"RIFF\0\0\0\0WAVE").unwrap();
+        let _ = sample_level(p.to_str().unwrap());
+        std::fs::remove_file(&p).ok();
     }
 }
