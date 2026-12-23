@@ -329,7 +329,7 @@ fn draw_stretch(
             let dst_off = ((dy + y) * buf_w + dx) as usize;
             for (d, s) in dst[dst_off..dst_off + cw as usize]
                 .iter_mut()
-                .zip(src_row.chunks_exact(4))
+                .zip(src_row.as_chunks::<4>().0)
             {
                 *d = u32::from_le_bytes([s[0], s[1], s[2], 0]);
             }
@@ -527,12 +527,12 @@ fn load_logo() -> Option<(u32, u32, Vec<u8>)> {
     let mut bgra = Vec::with_capacity((w * h * 4) as usize);
     match info.color_type {
         png::ColorType::Rgba => {
-            for px in buf.chunks_exact(4) {
+            for px in buf.as_chunks::<4>().0 {
                 bgra.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
             }
         }
         png::ColorType::Rgb => {
-            for px in buf.chunks_exact(3) {
+            for px in buf.as_chunks::<3>().0 {
                 bgra.extend_from_slice(&[px[2], px[1], px[0], 255]);
             }
         }

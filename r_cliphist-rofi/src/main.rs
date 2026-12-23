@@ -39,10 +39,10 @@ fn decode_and_copy(input_item: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 fn cache_dir() -> Result<PathBuf, Box<dyn Error>> {
-    if let Ok(xdg_cache) = env::var("XDG_CACHE_HOME") {
-        if !xdg_cache.is_empty() {
-            return Ok(PathBuf::from(xdg_cache).join("cliphist/img"));
-        }
+    if let Ok(xdg_cache) = env::var("XDG_CACHE_HOME")
+        && !xdg_cache.is_empty()
+    {
+        return Ok(PathBuf::from(xdg_cache).join("cliphist/img"));
     }
     let home = env::var("HOME").map_err(|_| "HOME environment variable is not set")?;
     Ok(PathBuf::from(home).join(".cache/cliphist/img"))

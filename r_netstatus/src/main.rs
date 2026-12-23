@@ -35,7 +35,7 @@ fn main() {
                 }
             }
             let timestamp = Local::now().format("%H:%M:%S").to_string();
-            let output = format!("{}", timestamp);
+            let output = timestamp.to_string();
             if is_success {
                 print!("{}│Online │", output.green());
             } else {

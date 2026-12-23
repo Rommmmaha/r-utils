@@ -56,10 +56,9 @@ pub fn exec_with_stdin(cmd: &str, args: &[&str], data: &[u8]) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
+        && let Some(mut stdin) = child.stdin.take()
     {
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(data);
-        }
+        let _ = stdin.write_all(data);
     }
 }
 pub fn exec_output(cmd: &str, args: &[&str]) -> Option<String> {
@@ -74,7 +73,7 @@ pub fn get_all_sinks() -> Option<Vec<PwNode>> {
     serde_json::from_str(&json_str).ok()
 }
 // --- shared pill drawing (tiny-skia layershell OSDs) ---
-pub const KAPPA: f32 = 0.5522847498;
+pub const KAPPA: f32 = 0.552_284_8;
 pub fn stadium(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
     let mut pb = PathBuilder::new();
     pb.move_to(x + r, y);
@@ -136,8 +135,10 @@ pub fn upload_rgba(
     {
         for (pixel, out) in pixmap
             .data()
-            .chunks_exact(4)
-            .zip(canvas.chunks_exact_mut(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(canvas.as_chunks_mut::<4>().0)
         {
             out[0] = pixel[2];
             out[1] = pixel[1];

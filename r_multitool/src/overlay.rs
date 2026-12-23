@@ -418,8 +418,10 @@ fn draw_pill(pixmap: &mut Pixmap, x: f32, w: f32, fill: (u8, u8, u8, u8), edge: 
             None,
         );
         let edge_paint = utils::paint_rgba(edge.0, edge.1, edge.2, edge.3);
-        let mut stroke = Stroke::default();
-        stroke.width = 2.0;
+        let stroke = Stroke {
+            width: 2.0,
+            ..Default::default()
+        };
         pixmap.stroke_path(&path, &edge_paint, &stroke, Transform::identity(), None);
     }
 }
@@ -428,7 +430,9 @@ fn draw_pill(pixmap: &mut Pixmap, x: f32, w: f32, fill: (u8, u8, u8, u8), edge: 
 // accent at 25% intensity @ 0.5 alpha and paint the border in the accent at
 // 0.75 alpha; normal cards stay black@50% with a white@25% hairline.
 // Recording ~ critical, transcribing ~ low, ptt badge ~ normal.
-fn phase_theme(phase: Phase) -> ((u8, u8, u8, u8), (u8, u8, u8, u8)) {
+type Rgba = (u8, u8, u8, u8);
+
+fn phase_theme(phase: Phase) -> (Rgba, Rgba) {
     match phase {
         Phase::Record => ((64, 27, 27, 128), (255, 107, 107, 191)),
         Phase::Transcribing => ((22, 42, 58, 128), (90, 169, 230, 191)),

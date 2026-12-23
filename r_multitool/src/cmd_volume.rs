@@ -133,19 +133,19 @@ fn pick_sinks(ids: Vec<u32>, default: Option<u32>) -> Vec<u32> {
 fn get_physical_sink_ids(nodes: &[PwNode]) -> Vec<u32> {
     let mut ids = Vec::new();
     for node in nodes {
-        if let Some(info) = &node.info {
-            if let Some(props) = &info.props {
-                if props.media_class.as_deref() != Some("Audio/Sink") {
-                    continue;
-                }
-                if props.factory_name.as_deref() == Some("support.null-audio-sink") {
-                    continue;
-                }
-                if let Some(name) = &props.node_name {
-                    if !utils::IGNORED_SINKS.contains(&name.as_str()) {
-                        ids.push(node.id);
-                    }
-                }
+        if let Some(info) = &node.info
+            && let Some(props) = &info.props
+        {
+            if props.media_class.as_deref() != Some("Audio/Sink") {
+                continue;
+            }
+            if props.factory_name.as_deref() == Some("support.null-audio-sink") {
+                continue;
+            }
+            if let Some(name) = &props.node_name
+                && !utils::IGNORED_SINKS.contains(&name.as_str())
+            {
+                ids.push(node.id);
             }
         }
     }
@@ -190,13 +190,12 @@ fn step(current: f32, norm: &str) -> anyhow::Result<f32> {
     let number = without_op.strip_suffix('%').unwrap_or(without_op);
     let amount: f32 = number.parse().context("Failed to parse volume amount")?;
     let delta = if is_pct { amount / 100.0 } else { amount };
-    Ok(match operator {
+    Ok((match operator {
         "+" => current + delta,
         "-" => current - delta,
         _ => delta,
-    }
-    .max(0.0)
-    .min(1.5))
+    })
+    .clamp(0.0, 1.5))
 }
 
 fn read_level(sink: &str) -> (f32, bool) {
@@ -271,7 +270,7 @@ fn try_send(norm: &str) -> Send {
         return Send::Broken;
     }
     let mut stream = stream;
-    if write!(stream, "{norm}\n").is_err() {
+    if writeln!(stream, "{norm}").is_err() {
         return Send::Broken;
     }
     let mut line = String::new();
@@ -582,8 +581,10 @@ fn draw(pixmap: &mut Pixmap, level: f32, muted: bool) {
         fill.anti_alias = true;
         pixmap.fill_path(&path, &fill, FillRule::Winding, Transform::identity(), None);
         let edge = utils::paint_rgba(255, 255, 255, 64);
-        let mut stroke = Stroke::default();
-        stroke.width = 2.0;
+        let stroke = Stroke {
+            width: 2.0,
+            ..Default::default()
+        };
         pixmap.stroke_path(&path, &edge, &stroke, Transform::identity(), None);
     }
     let track_h = TRACK_BOT - TRACK_TOP;
@@ -641,9 +642,11 @@ fn draw(pixmap: &mut Pixmap, level: f32, muted: bool) {
     }
     if muted {
         let cross = utils::paint_rgba(255, 120, 120, 255);
-        let mut stroke = Stroke::default();
-        stroke.width = 4.0;
-        stroke.line_cap = tiny_skia::LineCap::Round;
+        let stroke = Stroke {
+            width: 4.0,
+            line_cap: tiny_skia::LineCap::Round,
+            ..Default::default()
+        };
         for (x0, y0, x1, y1) in [(16.0, 316.0, 48.0, 348.0), (48.0, 316.0, 16.0, 348.0)] {
             let mut pb = PathBuilder::new();
             pb.move_to(x0, y0);

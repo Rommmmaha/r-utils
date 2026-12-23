@@ -5,19 +5,19 @@ use std::process::{Command, Stdio};
 fn get_physical_sink_names(nodes: &[PwNode]) -> Vec<String> {
     let mut sinks = Vec::new();
     for node in nodes {
-        if let Some(info) = &node.info {
-            if let Some(props) = &info.props {
-                if props.media_class.as_deref() != Some("Audio/Sink") {
-                    continue;
-                }
-                if props.factory_name.as_deref() == Some("support.null-audio-sink") {
-                    continue;
-                }
-                if let Some(name) = &props.node_name {
-                    if !utils::IGNORED_SINKS.contains(&name.as_str()) {
-                        sinks.push(name.clone());
-                    }
-                }
+        if let Some(info) = &node.info
+            && let Some(props) = &info.props
+        {
+            if props.media_class.as_deref() != Some("Audio/Sink") {
+                continue;
+            }
+            if props.factory_name.as_deref() == Some("support.null-audio-sink") {
+                continue;
+            }
+            if let Some(name) = &props.node_name
+                && !utils::IGNORED_SINKS.contains(&name.as_str())
+            {
+                sinks.push(name.clone());
             }
         }
     }
@@ -35,13 +35,14 @@ fn get_active_links(source: &str, valid_targets: &[String]) -> HashSet<String> {
             current_section = trimmed.to_string();
             continue;
         }
-        if current_section.starts_with(&prefix) && line.contains("->") {
-            if let Some(part) = line.split("->").nth(1) {
-                let target_port = part.trim();
-                let target_node = target_port.split(':').next().unwrap_or("");
-                if valid_targets.contains(&target_node.to_string()) {
-                    active.insert(target_node.to_string());
-                }
+        if current_section.starts_with(&prefix)
+            && line.contains("->")
+            && let Some(part) = line.split("->").nth(1)
+        {
+            let target_port = part.trim();
+            let target_node = target_port.split(':').next().unwrap_or("");
+            if valid_targets.contains(&target_node.to_string()) {
+                active.insert(target_node.to_string());
             }
         }
     }
