@@ -1,8 +1,0 @@
-[package]
-  name = "r_window"
-  version.workspace = true
-  edition.workspace = true
-  rust-version.workspace = true
-[dependencies]
-  softbuffer = "0.4"
-  winit = "0.30"

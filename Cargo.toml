@@ -1,6 +1,6 @@
 [workspace]
   resolver = "3"
-  members = ["r_cliphist-rofi", "r_env", "r_multitool", "r_netstatus", "r_peek", "r_window"]
+  members = ["r_cliphist-rofi", "r_env", "r_multitool", "r_netstatus", "r_peek"]
   [workspace.package]
     version = "0.1.0"
     edition = "2024"
