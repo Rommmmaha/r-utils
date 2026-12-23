@@ -81,9 +81,13 @@ jobs:
           set -euo pipefail
           mkdir staging
           BINARY_NAMES=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[].targets[] | select(.kind[] | contains("bin")) | .name')
-          for bin in $BINARY_NAMES; do
+          if [ -z "$BINARY_NAMES" ]; then
+            echo "no binaries found in workspace" >&2
+            exit 1
+          fi
+          while IFS= read -r bin; do
             cp "target/release/$bin" staging/
-          done
+          done <<< "$BINARY_NAMES"
           tar -czvf linux.tar.gz -C staging .
 
       - name: Update Nightly Release
