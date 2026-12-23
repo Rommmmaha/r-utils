@@ -47,11 +47,17 @@ fn cache_dir() -> Result<PathBuf, Box<dyn Error>> {
     let home = env::var("HOME").map_err(|_| "HOME environment variable is not set")?;
     Ok(PathBuf::from(home).join(".cache/cliphist/img"))
 }
+fn skip_re() -> Regex {
+    Regex::new(r"^[0-9]+\s<meta http-equiv=").expect("valid skip regex")
+}
+fn image_re() -> Regex {
+    Regex::new(r"^([0-9]+)\s(?:\[\[\s)?binary.*(jpg|jpeg|png|bmp)").expect("valid image regex")
+}
 fn list_and_render() -> Result<(), Box<dyn Error>> {
     let tmp_dir = cache_dir()?;
     fs::create_dir_all(&tmp_dir)?;
-    let skip_re = Regex::new(r"^[0-9]+\s<meta http-equiv=")?;
-    let match_re = Regex::new(r"^([0-9]+)\s(?:\[\[\s)?binary.*(jpg|jpeg|png|bmp)")?;
+    let skip_re = skip_re();
+    let match_re = image_re();
     let list_proc = Command::new("cliphist")
         .arg("list")
         .stdout(Stdio::piped())
@@ -163,4 +169,83 @@ fn prune_stale_cache(tmp_dir: &Path, valid_names: &HashSet<String>) -> Result<()
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "r_cliphist_rofi_test_{}_{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn classifies_cliphist_lines() {
+        let skip = skip_re();
+        let image = image_re();
+
+        assert!(skip.is_match("12\t<meta http-equiv=\"Content-Type\">"));
+        assert!(!skip.is_match("12\tplain text"));
+
+        let cases = [
+            ("42\t[[ binary data 640x480 png 12 KiB ]]", "42", "png"),
+            ("7\tbinary data image/jpeg 10 KiB", "7", "jpeg"),
+            ("12345\t[[ binary data 1x1 bmp ]]", "12345", "bmp"),
+            ("9\tbinary data image/jpg", "9", "jpg"),
+        ];
+        for (line, id, ext) in cases {
+            let caps = image
+                .captures(line)
+                .unwrap_or_else(|| panic!("no match: {line}"));
+            assert_eq!(&caps[1], id);
+            assert_eq!(&caps[2], ext);
+        }
+        for line in [
+            "9\tbinary data application/pdf",
+            "10\tplain text",
+            "11\t<meta http-equiv=\"x\">",
+        ] {
+            assert!(!image.is_match(line), "unexpected match: {line}");
+        }
+    }
+
+    #[test]
+    fn cache_validity_and_pruning() {
+        let dir = TempDir::new();
+        let empty = dir.0.join("empty.png");
+        let keep = dir.0.join("keep.png");
+        let stale = dir.0.join("stale.jpg");
+        fs::write(&empty, b"").unwrap();
+        fs::write(&keep, b"image").unwrap();
+        fs::write(&stale, b"old").unwrap();
+
+        assert!(!is_cached(&empty));
+        assert!(is_cached(&keep));
+        assert!(!is_cached(&dir.0.join("missing.png")));
+
+        let valid = HashSet::from(["keep.png".to_string(), "empty.png".to_string()]);
+        prune_stale_cache(&dir.0, &valid).unwrap();
+        assert!(keep.exists());
+        assert!(empty.exists());
+        assert!(!stale.exists());
+    }
 }
