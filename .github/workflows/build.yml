@@ -3,15 +3,16 @@ name: Nightly Build
 on:
   push:
     branches: ["master"]
+  pull_request:
 
 env:
   CARGO_TERM_COLOR: always
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  update-nightly:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -22,14 +23,64 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libwayland-dev libpipewire-0.3-dev
 
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Check Formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+  update-nightly:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: nightly
+      cancel-in-progress: false
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libpipewire-0.3-dev
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
       - name: Build Workspace
-        run: cargo build --release --workspace
+        run: cargo build --release --workspace --locked
 
       - name: Package Binaries
         shell: bash
         run: |
+          set -euo pipefail
           mkdir staging
-          BINARY_NAMES=$(cargo metadata --format-version 1 --no-deps | jq -r '.packages[].targets[] | select(.kind[] | contains("bin")) | .name')
+          BINARY_NAMES=$(cargo metadata --format-version 1 --no-deps --locked | jq -r '.packages[].targets[] | select(.kind[] | contains("bin")) | .name')
           for bin in $BINARY_NAMES; do
             cp "target/release/$bin" staging/
           done
@@ -39,7 +90,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete nightly --cleanup-tag -y || true
-          gh release create nightly "linux.tar.gz" \
-            --title "Nightly Build" \
-            --prerelease
+          set -euo pipefail
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release upload nightly linux.tar.gz --clobber
+          else
+            gh release create nightly linux.tar.gz \
+              --title "Nightly Build" \
+              --prerelease
+          fi
