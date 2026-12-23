@@ -121,3 +121,26 @@ fn main() {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_validation() {
+        for key in ["A", "_", "FOO_BAR2", "_x9"] {
+            assert!(valid_key(key), "{key}");
+        }
+        for key in ["", "1FOO", "FOO-BAR", "FOO.BAR", "FOO BAR", "FOO;rm", "Ü"] {
+            assert!(!valid_key(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn shell_escaping() {
+        assert_eq!(escape_val("plain"), "plain");
+        assert_eq!(escape_val("it's"), "it'\\''s");
+        assert_eq!(escape_val("$(touch /tmp/x) `id`"), "$(touch /tmp/x) `id`");
+        assert_eq!(escape_val("a'b'c"), "a'\\''b'\\''c");
+    }
+}
