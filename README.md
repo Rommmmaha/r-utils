@@ -23,8 +23,8 @@ portal-backed screenshot/stream flow. The workspace builds five small single-bin
   next one, and play the embedded notification sound.
 - `r_multitool ptt` — push-to-talk badge that meters the mic while `pw-record` runs (60 s cap).
 - `r_multitool stt` — record the same way, then send the WAV to Groq Whisper
-  (`whisper-large-v3`) and print the transcript to stdout. Needs `GROQ_API_KEY` in the
-  environment (use `r_env GROQ_API_KEY -- r_multitool stt`).
+  (`whisper-large-v3`) and print the transcript to stdout. Reads `GROQ_API_KEY` from the
+  environment, falling back to `~/.config/r/secrets.json` (the same file as `r_env`).
 - `r_multitool mute` — signal a live `ptt`/`stt` session to stop (`SIGUSR1`) and set the
   default source volume to `0.0`.
 

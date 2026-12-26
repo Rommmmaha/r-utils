@@ -5,13 +5,32 @@ use async_openai::Client;
 use async_openai::config::OpenAIConfig;
 use async_openai::types::CreateTranscriptionRequestArgs;
 use std::env;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::signal::unix::SignalKind;
 
+fn read_secret(path: &Path, key: &str) -> Option<String> {
+    let content = std::fs::read_to_string(path).ok()?;
+    let parsed: serde_json::Value = serde_json::from_str(&content).ok()?;
+    parsed.get(key)?.as_str().map(str::to_owned)
+}
+
+fn api_key() -> Result<String> {
+    if let Ok(key) = env::var("GROQ_API_KEY")
+        && !key.is_empty()
+    {
+        return Ok(key);
+    }
+    let home = env::var("HOME").unwrap_or_else(|_| "/root".into());
+    let path = Path::new(&home).join(".config/r/secrets.json");
+    read_secret(&path, "GROQ_API_KEY")
+        .with_context(|| format!("GROQ_API_KEY not set and not found in {}", path.display()))
+}
+
 pub fn run() -> Result<()> {
-    let api_key = env::var("GROQ_API_KEY").context("GROQ_API_KEY not set")?;
+    let api_key = api_key()?;
     // One recorder at a time (ptt and stt share the mic trigger).
     let Some(_session) = utils::claim_session() else {
         return Ok(());
@@ -91,4 +110,24 @@ async fn async_main(api_key: String) -> Result<()> {
     print!("{}", response.text.trim());
     overlay.finish();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_secret_from_json() {
+        let dir = std::env::temp_dir().join(format!("r_stt_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("secrets.json");
+        std::fs::write(&path, r#"{"GROQ_API_KEY":"secret","N":1}"#).unwrap();
+        assert_eq!(
+            read_secret(&path, "GROQ_API_KEY").as_deref(),
+            Some("secret")
+        );
+        assert_eq!(read_secret(&path, "MISSING"), None);
+        assert_eq!(read_secret(&path, "N"), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
